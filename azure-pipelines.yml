@@ -1,0 +1,58 @@
+# CI qualité Mon Toit — Azure Pipelines (DevOps-ANSUT / PASS-Patrick-Dev)
+# Modèle : maestro-quality (pipeline n° 44, mission-maestro/azure-pipelines.yml).
+# Installation depuis package-lock.json (bun.lockb Lovable non utilisé).
+# Pas d'étape de tests : aucun script "test" dans package.json, et la seule suite
+# (tests/security/rls-policies.test.ts) crée des comptes sur une base Supabase réelle.
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+name: mon-toit-quality-$(Date:yyyyMMdd)$(Rev:.r)
+
+pool:
+  vmImage: ubuntu-22.04
+
+variables:
+  CI: 'true'
+
+jobs:
+  - job: quality
+    displayName: 'TypeScript, lint, build'
+    timeoutInMinutes: 20
+    steps:
+      - checkout: self
+        clean: true
+
+      - task: NodeTool@0
+        displayName: 'Node.js 22'
+        inputs:
+          versionSpec: '22.x'
+
+      - bash: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if npm ci --no-audit --no-fund; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "##vso[task.logissue type=error]npm ci failed after three attempts"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+        displayName: 'Install locked dependencies (npm ci)'
+
+      - bash: npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.node.json
+        displayName: 'TypeScript'
+
+      - bash: npm run lint
+        displayName: 'ESLint'
+        condition: succeededOrFailed()
+
+      - bash: npm run build
+        displayName: 'Production build'
+        condition: succeededOrFailed()
